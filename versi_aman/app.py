@@ -1,14 +1,17 @@
 import os
 import sqlite3
 from functools import wraps
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from auth_utils import hash_password, verify_password
+from crypto_utils import encrypt_data, decrypt_data
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 DB_PATH = os.path.join(BASE_DIR, "absensi.db")
 
 app = Flask(__name__)
-app.secret_key = "kunci-rahasia-sementara"
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
 
 # [SYARAT 10] Akan diamankan di Commit 7
 app.config.update(
@@ -71,7 +74,7 @@ def init_db():
             ],
         )
 
-        # [SYARAT 2 - AMAN] Password di-hash dengan bcrypt + salt unik per akun
+        # [SYARAT 2 - AMAN] Password di-hash dengan bcrypt + salt unik
         cur.executemany(
             "INSERT INTO mahasiswa (nim, nama, username, password, role) VALUES (?, ?, ?, ?, ?)",
             [
@@ -81,14 +84,14 @@ def init_db():
             ],
         )
 
-        # [SYARAT 3] Akan dienkripsi AES-GCM di Commit 4
+        # [SYARAT 3 - AMAN] Kolom catatan_izin dienkripsi AES-GCM sebelum disimpan
         cur.executemany(
             "INSERT INTO kehadiran (mahasiswa_id, kelas_id, tanggal, status, catatan_izin) VALUES (?, ?, ?, ?, ?)",
             [
-                (2, 1, "2026-11-01", "Hadir", "Hadir tepat waktu"),
-                (2, 2, "2026-11-02", "Izin", "Izin mengurus dokumen keluarga di kecamatan"),
-                (3, 1, "2026-11-01", "Sakit", "Sakit demam, surat dokter klinik terlampir"),
-                (3, 2, "2026-11-02", "Hadir", "Mengikuti praktikum penuh"),
+                (2, 1, "2026-11-01", "Hadir", encrypt_data("Hadir tepat waktu")),
+                (2, 2, "2026-11-02", "Izin", encrypt_data("Izin mengurus dokumen keluarga di kecamatan")),
+                (3, 1, "2026-11-01", "Sakit", encrypt_data("Sakit demam, surat dokter klinik terlampir")),
+                (3, 2, "2026-11-02", "Hadir", encrypt_data("Mengikuti praktikum penuh")),
             ],
         )
 
@@ -132,7 +135,6 @@ def register():
         username = request.form["username"].strip()
         password = request.form["password"]
 
-        # [SYARAT 2 - AMAN] Validasi minimal 8 karakter & hash bcrypt
         if len(password) < 8:
             flash("Password minimal harus 8 karakter.", "danger")
             return render_template("register.html")
@@ -163,7 +165,6 @@ def login():
         password = request.form["password"]
 
         conn = get_db()
-        # [SYARAT 2 - AMAN] Ambil user dengan query berparameter, lalu verifikasi hash bcrypt
         user = conn.execute(
             "SELECT * FROM mahasiswa WHERE username = ?", (username,)
         ).fetchone()
@@ -209,24 +210,32 @@ def dashboard():
             if q:
                 # [SYARAT 8] Akan diperbaiki di Commit 5
                 query = base_select + f" WHERE kl.nama_kelas LIKE '%{q}%' OR m.nama LIKE '%{q}%' OR k.status LIKE '%{q}%'"
-                daftar_kehadiran = conn.execute(query).fetchall()
+                rows = conn.execute(query).fetchall()
             else:
-                daftar_kehadiran = conn.execute(base_select + " ORDER BY k.id DESC").fetchall()
+                rows = conn.execute(base_select + " ORDER BY k.id DESC").fetchall()
         else:
             uid = session["user_id"]
             if q:
                 # [SYARAT 8] Akan diperbaiki di Commit 5
                 query = base_select + f" WHERE k.mahasiswa_id = {uid} AND kl.nama_kelas LIKE '%{q}%'"
-                daftar_kehadiran = conn.execute(query).fetchall()
+                rows = conn.execute(query).fetchall()
             else:
-                daftar_kehadiran = conn.execute(
+                rows = conn.execute(
                     base_select + " WHERE k.mahasiswa_id = ? ORDER BY k.id DESC", (uid,)
                 ).fetchall()
     except sqlite3.Error as e:
         flash(f"Error kueri pencarian: {e}", "danger")
-        daftar_kehadiran = []
+        rows = []
 
     conn.close()
+
+    # [SYARAT 3 - AMAN] Dekripsi hanya saat data ditampilkan ke pengguna berhak
+    daftar_kehadiran = []
+    for row in rows:
+        item = dict(row)
+        item["catatan_izin"] = decrypt_data(item["catatan_izin"])
+        daftar_kehadiran.append(item)
+
     return render_template("dashboard.html", daftar_kehadiran=daftar_kehadiran, q=q)
 
 
@@ -235,7 +244,7 @@ def dashboard():
 def detail_kehadiran(id):
     conn = get_db()
     # [SYARAT 10] Akan diamankan di Commit 7
-    item = conn.execute("""
+    row = conn.execute("""
         SELECT k.*, m.nim, m.nama AS nama_mahasiswa, kl.kode_kelas, kl.nama_kelas
         FROM kehadiran k
         JOIN mahasiswa m ON k.mahasiswa_id = m.id
@@ -244,10 +253,12 @@ def detail_kehadiran(id):
     """, (id,)).fetchone()
     conn.close()
 
-    if not item:
+    if not row:
         flash("Data kehadiran tidak ditemukan.", "warning")
         return redirect(url_for("dashboard"))
 
+    item = dict(row)
+    item["catatan_izin"] = decrypt_data(item["catatan_izin"])
     return render_template("kehadiran_detail.html", item=item)
 
 
@@ -262,12 +273,13 @@ def tambah_kehadiran():
         kelas_id = request.form["kelas_id"]
         tanggal = request.form["tanggal"]
         status = request.form["status"]
-        catatan_izin = request.form["catatan_izin"]
+        # [SYARAT 3 - AMAN] Enkripsi catatan izin/sakit dengan AES-GCM
+        catatan_terenkripsi = encrypt_data(request.form["catatan_izin"])
         mahasiswa_id = request.form["mahasiswa_id"] if session["role"] == "admin" else session["user_id"]
 
         conn.execute(
             "INSERT INTO kehadiran (mahasiswa_id, kelas_id, tanggal, status, catatan_izin) VALUES (?, ?, ?, ?, ?)",
-            (mahasiswa_id, kelas_id, tanggal, status, catatan_izin),
+            (mahasiswa_id, kelas_id, tanggal, status, catatan_terenkripsi),
         )
         conn.commit()
         conn.close()
@@ -286,8 +298,8 @@ def tambah_kehadiran():
 def edit_kehadiran(id):
     conn = get_db()
     # [SYARAT 10] Akan diamankan di Commit 7
-    item = conn.execute("SELECT * FROM kehadiran WHERE id = ?", (id,)).fetchone()
-    if not item:
+    row = conn.execute("SELECT * FROM kehadiran WHERE id = ?", (id,)).fetchone()
+    if not row:
         conn.close()
         flash("Data tidak ditemukan.", "warning")
         return redirect(url_for("dashboard"))
@@ -299,18 +311,20 @@ def edit_kehadiran(id):
         kelas_id = request.form["kelas_id"]
         tanggal = request.form["tanggal"]
         status = request.form["status"]
-        catatan_izin = request.form["catatan_izin"]
-        mahasiswa_id = request.form["mahasiswa_id"] if session["role"] == "admin" else item["mahasiswa_id"]
+        catatan_terenkripsi = encrypt_data(request.form["catatan_izin"])
+        mahasiswa_id = request.form["mahasiswa_id"] if session["role"] == "admin" else row["mahasiswa_id"]
 
         conn.execute(
             "UPDATE kehadiran SET mahasiswa_id=?, kelas_id=?, tanggal=?, status=?, catatan_izin=? WHERE id=?",
-            (mahasiswa_id, kelas_id, tanggal, status, catatan_izin, id),
+            (mahasiswa_id, kelas_id, tanggal, status, catatan_terenkripsi, id),
         )
         conn.commit()
         conn.close()
         flash("Data kehadiran berhasil diubah.", "success")
         return redirect(url_for("dashboard"))
 
+    item = dict(row)
+    item["catatan_izin"] = decrypt_data(item["catatan_izin"])
     conn.close()
     return render_template(
         "kehadiran_form.html", mode="Ubah", item=item,
