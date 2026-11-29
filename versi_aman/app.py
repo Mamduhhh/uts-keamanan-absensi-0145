@@ -1,18 +1,21 @@
+import os
 import sqlite3
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, flash
+from auth_utils import hash_password, verify_password
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "absensi.db")
 
 app = Flask(__name__)
-app.secret_key = "kunci-rahasia-sementara-rentan"
+app.secret_key = "kunci-rahasia-sementara"
 
-# [SYARAT 10 - RENTAN] Cookie sesi sengaja dibuat tidak aman untuk bukti "Sebelum"
+# [SYARAT 10] Akan diamankan di Commit 7
 app.config.update(
     SESSION_COOKIE_HTTPONLY=False,
     SESSION_COOKIE_SECURE=False,
     SESSION_COOKIE_SAMESITE=None,
 )
-
-DB_PATH = "absensi.db"
 
 
 def get_db():
@@ -58,7 +61,6 @@ def init_db():
         )
     """)
 
-    # Seed data fiktif (hanya dijalankan jika tabel mahasiswa masih kosong)
     cur.execute("SELECT COUNT(*) FROM mahasiswa")
     if cur.fetchone()[0] == 0:
         cur.executemany(
@@ -69,17 +71,17 @@ def init_db():
             ],
         )
 
-        # [SYARAT 2 - RENTAN] Password disimpan teks asli (plaintext)
+        # [SYARAT 2 - AMAN] Password di-hash dengan bcrypt + salt unik per akun
         cur.executemany(
             "INSERT INTO mahasiswa (nim, nama, username, password, role) VALUES (?, ?, ?, ?, ?)",
             [
-                ("ADM001", "Admin Sistem", "admin", "admin123", "admin"),
-                ("2201001", "Budi Santoso", "budi", "rahasia123", "mahasiswa"),
-                ("2201002", "Siti Aminah", "siti", "rahasia123", "mahasiswa"),
+                ("ADM001", "Admin Sistem", "admin", hash_password("admin123"), "admin"),
+                ("2201001", "Budi Santoso", "budi", hash_password("rahasia123"), "mahasiswa"),
+                ("2201002", "Siti Aminah", "siti", hash_password("rahasia123"), "mahasiswa"),
             ],
         )
 
-        # [SYARAT 3 - RENTAN] Kolom catatan_izin disimpan teks asli (belum dienkripsi AES-GCM)
+        # [SYARAT 3] Akan dienkripsi AES-GCM di Commit 4
         cur.executemany(
             "INSERT INTO kehadiran (mahasiswa_id, kelas_id, tanggal, status, catatan_izin) VALUES (?, ?, ?, ?, ?)",
             [
@@ -130,12 +132,18 @@ def register():
         username = request.form["username"].strip()
         password = request.form["password"]
 
-        # [SYARAT 2 - RENTAN] Belum ada validasi minimal 8 karakter dan belum di-hash bcrypt
+        # [SYARAT 2 - AMAN] Validasi minimal 8 karakter & hash bcrypt
+        if len(password) < 8:
+            flash("Password minimal harus 8 karakter.", "danger")
+            return render_template("register.html")
+
+        hashed_pw = hash_password(password)
+
         conn = get_db()
         try:
             conn.execute(
                 "INSERT INTO mahasiswa (nim, nama, username, password, role) VALUES (?, ?, ?, ?, 'mahasiswa')",
-                (nim, nama, username, password),
+                (nim, nama, username, hashed_pw),
             )
             conn.commit()
             flash("Registrasi berhasil! Silakan login.", "success")
@@ -151,21 +159,17 @@ def register():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        username = request.form["username"]
+        username = request.form["username"].strip()
         password = request.form["password"]
 
         conn = get_db()
-        # [SYARAT 8 - RENTAN] SQL Injection lewat penggabungan string langsung
-        query = f"SELECT * FROM mahasiswa WHERE username = '{username}' AND password = '{password}'"
-        try:
-            user = conn.execute(query).fetchone()
-        except sqlite3.Error as e:
-            conn.close()
-            flash(f"Error SQL: {e}", "danger")
-            return render_template("login.html")
+        # [SYARAT 2 - AMAN] Ambil user dengan query berparameter, lalu verifikasi hash bcrypt
+        user = conn.execute(
+            "SELECT * FROM mahasiswa WHERE username = ?", (username,)
+        ).fetchone()
         conn.close()
 
-        if user:
+        if user and verify_password(password, user["password"]):
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["nama"] = user["nama"]
@@ -203,7 +207,7 @@ def dashboard():
     try:
         if session["role"] == "admin":
             if q:
-                # [SYARAT 8 - RENTAN] Pencarian dengan penggabungan string
+                # [SYARAT 8] Akan diperbaiki di Commit 5
                 query = base_select + f" WHERE kl.nama_kelas LIKE '%{q}%' OR m.nama LIKE '%{q}%' OR k.status LIKE '%{q}%'"
                 daftar_kehadiran = conn.execute(query).fetchall()
             else:
@@ -211,7 +215,7 @@ def dashboard():
         else:
             uid = session["user_id"]
             if q:
-                # [SYARAT 8 - RENTAN] Pencarian dengan penggabungan string (bisa membocorkan data mahasiswa lain)
+                # [SYARAT 8] Akan diperbaiki di Commit 5
                 query = base_select + f" WHERE k.mahasiswa_id = {uid} AND kl.nama_kelas LIKE '%{q}%'"
                 daftar_kehadiran = conn.execute(query).fetchall()
             else:
@@ -230,7 +234,7 @@ def dashboard():
 @login_required
 def detail_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10 - RENTAN (IDOR)] Tidak memeriksa apakah data milik user yang sedang login atau admin
+    # [SYARAT 10] Akan diamankan di Commit 7
     item = conn.execute("""
         SELECT k.*, m.nim, m.nama AS nama_mahasiswa, kl.kode_kelas, kl.nama_kelas
         FROM kehadiran k
@@ -258,12 +262,8 @@ def tambah_kehadiran():
         kelas_id = request.form["kelas_id"]
         tanggal = request.form["tanggal"]
         status = request.form["status"]
-        catatan_izin = request.form["catatan_izin"]  # [SYARAT 3 - RENTAN] belum dienkripsi
-
-        if session["role"] == "admin":
-            mahasiswa_id = request.form["mahasiswa_id"]
-        else:
-            mahasiswa_id = session["user_id"]
+        catatan_izin = request.form["catatan_izin"]
+        mahasiswa_id = request.form["mahasiswa_id"] if session["role"] == "admin" else session["user_id"]
 
         conn.execute(
             "INSERT INTO kehadiran (mahasiswa_id, kelas_id, tanggal, status, catatan_izin) VALUES (?, ?, ?, ?, ?)",
@@ -276,11 +276,8 @@ def tambah_kehadiran():
 
     conn.close()
     return render_template(
-        "kehadiran_form.html",
-        mode="Tambah",
-        item=None,
-        daftar_kelas=daftar_kelas,
-        daftar_mhs=daftar_mhs,
+        "kehadiran_form.html", mode="Tambah", item=None,
+        daftar_kelas=daftar_kelas, daftar_mhs=daftar_mhs,
     )
 
 
@@ -288,7 +285,7 @@ def tambah_kehadiran():
 @login_required
 def edit_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10 - RENTAN (IDOR)] Belum memeriksa kepemilikan data sebelum edit
+    # [SYARAT 10] Akan diamankan di Commit 7
     item = conn.execute("SELECT * FROM kehadiran WHERE id = ?", (id,)).fetchone()
     if not item:
         conn.close()
@@ -316,11 +313,8 @@ def edit_kehadiran(id):
 
     conn.close()
     return render_template(
-        "kehadiran_form.html",
-        mode="Ubah",
-        item=item,
-        daftar_kelas=daftar_kelas,
-        daftar_mhs=daftar_mhs,
+        "kehadiran_form.html", mode="Ubah", item=item,
+        daftar_kelas=daftar_kelas, daftar_mhs=daftar_mhs,
     )
 
 
@@ -328,7 +322,7 @@ def edit_kehadiran(id):
 @login_required
 def hapus_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10 - RENTAN (IDOR)] Belum memeriksa kepemilikan data sebelum hapus
+    # [SYARAT 10] Akan diamankan di Commit 7
     conn.execute("DELETE FROM kehadiran WHERE id = ?", (id,))
     conn.commit()
     conn.close()
@@ -341,22 +335,16 @@ def hapus_kehadiran(id):
 def kelola_kelas():
     conn = get_db()
     if request.method == "POST":
-        kode_kelas = request.form["kode_kelas"].strip()
-        nama_kelas = request.form["nama_kelas"].strip()
-        dosen = request.form["dosen"].strip()
         conn.execute(
             "INSERT INTO kelas (kode_kelas, nama_kelas, dosen) VALUES (?, ?, ?)",
-            (kode_kelas, nama_kelas, dosen),
+            (request.form["kode_kelas"].strip(), request.form["nama_kelas"].strip(), request.form["dosen"].strip()),
         )
         conn.commit()
         flash("Kelas berhasil ditambahkan.", "success")
         return redirect(url_for("kelola_kelas"))
 
     edit_id = request.args.get("edit_id")
-    kelas_edit = None
-    if edit_id:
-        kelas_edit = conn.execute("SELECT * FROM kelas WHERE id = ?", (edit_id,)).fetchone()
-
+    kelas_edit = conn.execute("SELECT * FROM kelas WHERE id = ?", (edit_id,)).fetchone() if edit_id else None
     daftar_kelas = conn.execute("SELECT * FROM kelas ORDER BY id DESC").fetchall()
     conn.close()
     return render_template("kelas.html", daftar_kelas=daftar_kelas, kelas_edit=kelas_edit)
@@ -389,5 +377,4 @@ def hapus_kelas(id):
 
 if __name__ == "__main__":
     init_db()
-    # Aturan wajib: versi rentan HANYA dijalankan di localhost (127.0.0.1)
     app.run(host="127.0.0.1", port=5000, debug=True)
