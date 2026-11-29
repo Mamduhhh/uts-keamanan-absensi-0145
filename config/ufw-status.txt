@@ -1,0 +1,11 @@
+Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), disabled (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW IN    192.168.56.1              
+443/tcp                    ALLOW IN    Anywhere                  
+443/tcp (v6)               ALLOW IN    Anywhere (v6)             
+
