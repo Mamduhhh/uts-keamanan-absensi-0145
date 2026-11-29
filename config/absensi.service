@@ -1,0 +1,13 @@
+[Unit]
+Description=Aplikasi Absensi Kelas (Flask Versi Aman)
+After=network.target
+
+[Service]
+User=appsvc
+Group=appsvc
+WorkingDirectory=/opt/absensi/app
+ExecStart=/opt/absensi/venv/bin/python3 /opt/absensi/app/app.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
