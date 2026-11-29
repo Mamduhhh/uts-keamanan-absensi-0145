@@ -2,7 +2,7 @@ import os
 import sqlite3
 from functools import wraps
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, redirect, url_for, session, flash
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 from auth_utils import hash_password, verify_password
 from crypto_utils import encrypt_data, decrypt_data
 
@@ -13,14 +13,15 @@ DB_PATH = os.path.join(BASE_DIR, "absensi.db")
 app = Flask(__name__)
 app.secret_key = os.environ["FLASK_SECRET_KEY"]
 
-# [SYARAT 10] Akan diamankan di Commit 7
+# [SYARAT 10 - AMAN] Pengaturan keamanan cookie sesi
 app.config.update(
-    SESSION_COOKIE_HTTPONLY=False,
-    SESSION_COOKIE_SECURE=False,
-    SESSION_COOKIE_SAMESITE=None,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="Lax",
 )
 
-# [SYARAT 9 - AMAN] Header Content-Security-Policy dasar untuk mencegah eksekusi skrip inline
+
+# [SYARAT 9 - AMAN] Header Content-Security-Policy dasar
 @app.after_request
 def set_security_headers(response):
     response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'"
@@ -90,7 +91,7 @@ def init_db():
             ],
         )
 
-        # [SYARAT 3 - AMAN] Kolom catatan_izin dienkripsi AES-GCM sebelum disimpan
+        # [SYARAT 3 - AMAN] Kolom catatan_izin dienkripsi AES-GCM
         cur.executemany(
             "INSERT INTO kehadiran (mahasiswa_id, kelas_id, tanggal, status, catatan_izin) VALUES (?, ?, ?, ?, ?)",
             [
@@ -120,10 +121,15 @@ def admin_required(f):
         if "user_id" not in session:
             return redirect(url_for("login"))
         if session.get("role") != "admin":
-            flash("Akses khusus admin.", "danger")
-            return redirect(url_for("dashboard"))
+            abort(403)
         return f(*args, **kwargs)
     return decorated
+
+
+def cek_hak_akses_kehadiran(owner_id: int):
+    """[SYARAT 10 - AMAN] Tolak akses (403) jika bukan pemilik data dan bukan admin."""
+    if owner_id != session["user_id"] and session.get("role") != "admin":
+        abort(403)
 
 
 @app.route("/")
@@ -177,6 +183,7 @@ def login():
         conn.close()
 
         if user and verify_password(password, user["password"]):
+            session.clear()
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["nama"] = user["nama"]
@@ -212,7 +219,6 @@ def dashboard():
         JOIN kelas kl ON k.kelas_id = kl.id
     """
 
-    # [SYARAT 8 - AMAN] Seluruh kueri pencarian memakai prepared statement (?)
     if session["role"] == "admin":
         if q:
             rows = conn.execute(
@@ -248,7 +254,6 @@ def dashboard():
 @login_required
 def detail_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10] Akan diamankan di Commit 7
     row = conn.execute("""
         SELECT k.*, m.nim, m.nama AS nama_mahasiswa, kl.kode_kelas, kl.nama_kelas
         FROM kehadiran k
@@ -259,8 +264,10 @@ def detail_kehadiran(id):
     conn.close()
 
     if not row:
-        flash("Data kehadiran tidak ditemukan.", "warning")
-        return redirect(url_for("dashboard"))
+        abort(404)
+
+    # [SYARAT 10 - AMAN] Periksa kepemilikan data di sisi server
+    cek_hak_akses_kehadiran(row["mahasiswa_id"])
 
     item = dict(row)
     item["catatan_izin"] = decrypt_data(item["catatan_izin"])
@@ -278,7 +285,6 @@ def tambah_kehadiran():
         kelas_id = request.form["kelas_id"]
         tanggal = request.form["tanggal"]
         status = request.form["status"]
-        # [SYARAT 3 - AMAN] Enkripsi catatan izin/sakit dengan AES-GCM
         catatan_terenkripsi = encrypt_data(request.form["catatan_izin"])
         mahasiswa_id = request.form["mahasiswa_id"] if session["role"] == "admin" else session["user_id"]
 
@@ -302,12 +308,15 @@ def tambah_kehadiran():
 @login_required
 def edit_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10] Akan diamankan di Commit 7
     row = conn.execute("SELECT * FROM kehadiran WHERE id = ?", (id,)).fetchone()
     if not row:
         conn.close()
-        flash("Data tidak ditemukan.", "warning")
-        return redirect(url_for("dashboard"))
+        abort(404)
+
+    # [SYARAT 10 - AMAN] Tolak jika mencoba mengubah data milik mahasiswa lain
+    if row["mahasiswa_id"] != session["user_id"] and session.get("role") != "admin":
+        conn.close()
+        abort(403)
 
     daftar_kelas = conn.execute("SELECT * FROM kelas").fetchall()
     daftar_mhs = conn.execute("SELECT * FROM mahasiswa WHERE role = 'mahasiswa'").fetchall()
@@ -341,7 +350,16 @@ def edit_kehadiran(id):
 @login_required
 def hapus_kehadiran(id):
     conn = get_db()
-    # [SYARAT 10] Akan diamankan di Commit 7
+    row = conn.execute("SELECT mahasiswa_id FROM kehadiran WHERE id = ?", (id,)).fetchone()
+    if not row:
+        conn.close()
+        abort(404)
+
+    # [SYARAT 10 - AMAN] Tolak jika mencoba menghapus data milik mahasiswa lain
+    if row["mahasiswa_id"] != session["user_id"] and session.get("role") != "admin":
+        conn.close()
+        abort(403)
+
     conn.execute("DELETE FROM kehadiran WHERE id = ?", (id,))
     conn.commit()
     conn.close()
@@ -396,4 +414,4 @@ def hapus_kelas(id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=False)
