@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+    <div class="col-md-4">
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h5>{{ 'Ubah Kelas' if kelas_edit else 'Tambah Kelas' }}</h5>
+                <form method="POST" action="{{ url_for('edit_kelas', id=kelas_edit['id']) if kelas_edit else url_for('kelola_kelas') }}">
+                    <div class="mb-2">
+                        <label class="form-label">Kode Kelas</label>
+                        <input type="text" name="kode_kelas" class="form-control" value="{{ kelas_edit['kode_kelas'] if kelas_edit else '' }}" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Nama Kelas</label>
+                        <input type="text" name="nama_kelas" class="form-control" value="{{ kelas_edit['nama_kelas'] if kelas_edit else '' }}" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Dosen</label>
+                        <input type="text" name="dosen" class="form-control" value="{{ kelas_edit['dosen'] if kelas_edit else '' }}" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Simpan</button>
+                    {% if kelas_edit %}
+                    <a href="{{ url_for('kelola_kelas') }}" class="btn btn-secondary w-100 mt-2">Batal</a>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <table class="table table-bordered bg-white">
+            <thead class="table-dark">
+                <tr><th>Kode</th><th>Nama Kelas</th><th>Dosen</th><th>Aksi</th></tr>
+            </thead>
+            <tbody>
+                {% for k in daftar_kelas %}
+                <tr>
+                    <td>{{ k['kode_kelas'] }}</td>
+                    <td>{{ k['nama_kelas'] }}</td>
+                    <td>{{ k['dosen'] }}</td>
+                    <td class="text-nowrap">
+                        <a href="{{ url_for('kelola_kelas', edit_id=k['id']) }}" class="btn btn-sm btn-warning">Ubah</a>
+                        <form action="{{ url_for('hapus_kelas', id=k['id']) }}" method="POST" class="d-inline">
+                            <button class="btn btn-sm btn-danger" onclick="return confirm('Hapus kelas?')">Hapus</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

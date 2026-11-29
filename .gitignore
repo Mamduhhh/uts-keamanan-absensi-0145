@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+*.db
+.env
+*.pem
+*.key
+*.enc
+*.tar.gz
+password.txt

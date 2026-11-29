@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h4 class="mb-3">{{ mode }} Data Kehadiran</h4>
+        <form method="POST">
+            {% if session.get('role') == 'admin' %}
+            <div class="mb-3">
+                <label class="form-label">Mahasiswa</label>
+                <select name="mahasiswa_id" class="form-select" required>
+                    {% for m in daftar_mhs %}
+                    <option value="{{ m['id'] }}" {% if item and item['mahasiswa_id'] == m['id'] %}selected{% endif %}>
+                        {{ m['nim'] }} - {{ m['nama'] }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="mb-3">
+                <label class="form-label">Kelas</label>
+                <select name="kelas_id" class="form-select" required>
+                    {% for k in daftar_kelas %}
+                    <option value="{{ k['id'] }}" {% if item and item['kelas_id'] == k['id'] %}selected{% endif %}>
+                        {{ k['kode_kelas'] }} - {{ k['nama_kelas'] }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Tanggal</label>
+                <input type="date" name="tanggal" class="form-control" value="{{ item['tanggal'] if item else '' }}" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Status</label>
+                <select name="status" class="form-select" required>
+                    {% for st in ['Hadir', 'Izin', 'Sakit', 'Alpa'] %}
+                    <option value="{{ st }}" {% if item and item['status'] == st %}selected{% endif %}>{{ st }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Catatan Izin/Sakit (Teks Bebas)</label>
+                <textarea name="catatan_izin" class="form-control" rows="3">{{ item['catatan_izin'] if item else '' }}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Simpan</button>
+            <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Batal</a>
+        </form>
+    </div>
+</div>
+{% endblock %}
