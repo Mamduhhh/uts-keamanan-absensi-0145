@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4>Daftar Kehadiran</h4>
+    <a href="{{ url_for('tambah_kehadiran') }}" class="btn btn-primary">+ Tambah Kehadiran</a>
+</div>
+
+<form method="GET" class="input-group mb-3">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Cari nama kelas...">
+    <button class="btn btn-secondary" type="submit">Cari</button>
+    {% if q %}<a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary">Reset</a>{% endif %}
+</form>
+
+<table class="table table-bordered table-striped bg-white">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Mahasiswa</th>
+            <th>Kelas</th>
+            <th>Tanggal</th>
+            <th>Status</th>
+            <th>Catatan Izin/Sakit</th>
+            <th>Aksi</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in daftar_kehadiran %}
+        <tr>
+            <td>{{ item['id'] }}</td>
+            <td>{{ item['nama_mahasiswa'] }} ({{ item['nim'] }})</td>
+            <td>{{ item['kode_kelas'] }} - {{ item['nama_kelas'] }}</td>
+            <td>{{ item['tanggal'] }}</td>
+            <td><span class="badge bg-info text-dark">{{ item['status'] }}</span></td>
+            <!-- [SYARAT 9 - RENTAN XSS] Filter | safe membuat skrip dijalankan di browser -->
+            <td>{{ item['catatan_izin'] | safe }}</td>
+            <td class="text-nowrap">
+                <a href="{{ url_for('detail_kehadiran', id=item['id']) }}" class="btn btn-sm btn-outline-primary">Detail</a>
+                <a href="{{ url_for('edit_kehadiran', id=item['id']) }}" class="btn btn-sm btn-warning">Ubah</a>
+                <form action="{{ url_for('hapus_kehadiran', id=item['id']) }}" method="POST" class="d-inline">
+                    <button class="btn btn-sm btn-danger" onclick="return confirm('Hapus data ini?')">Hapus</button>
+                </form>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center">Belum ada data kehadiran.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}
