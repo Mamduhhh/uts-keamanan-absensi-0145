@@ -31,13 +31,13 @@
             <td>{{ item['kode_kelas'] }} - {{ item['nama_kelas'] }}</td>
             <td>{{ item['tanggal'] }}</td>
             <td><span class="badge bg-info text-dark">{{ item['status'] }}</span></td>
-            <!-- [SYARAT 9 - RENTAN XSS] Filter | safe membuat skrip dijalankan di browser -->
-            <td>{{ item['catatan_izin'] | safe }}</td>
+            <!-- [SYARAT 9 - AMAN] Auto-escaping aktif (filter | safe dihapus) -->
+            <td>{{ item['catatan_izin'] }}</td>
             <td class="text-nowrap">
                 <a href="{{ url_for('detail_kehadiran', id=item['id']) }}" class="btn btn-sm btn-outline-primary">Detail</a>
                 <a href="{{ url_for('edit_kehadiran', id=item['id']) }}" class="btn btn-sm btn-warning">Ubah</a>
                 <form action="{{ url_for('hapus_kehadiran', id=item['id']) }}" method="POST" class="d-inline">
-                    <button class="btn btn-sm btn-danger" onclick="return confirm('Hapus data ini?')">Hapus</button>
+                    <button class="btn btn-sm btn-danger">Hapus</button>
                 </form>
             </td>
         </tr>

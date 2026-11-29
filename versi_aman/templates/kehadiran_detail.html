@@ -10,8 +10,8 @@
         <p><strong>Kelas:</strong> {{ item['kode_kelas'] }} - {{ item['nama_kelas'] }}</p>
         <p><strong>Tanggal:</strong> {{ item['tanggal'] }}</p>
         <p><strong>Status:</strong> {{ item['status'] }}</p>
-        <!-- [SYARAT 9 - RENTAN XSS] -->
-        <p><strong>Catatan Izin/Sakit:</strong> {{ item['catatan_izin'] | safe }}</p>
+        <!-- [SYARAT 9 - AMAN] Auto-escaping aktif -->
+        <p><strong>Catatan Izin/Sakit:</strong> {{ item['catatan_izin'] }}</p>
     </div>
 </div>
 {% endblock %}

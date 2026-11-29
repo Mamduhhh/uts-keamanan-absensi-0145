@@ -20,6 +20,12 @@ app.config.update(
     SESSION_COOKIE_SAMESITE=None,
 )
 
+# [SYARAT 9 - AMAN] Header Content-Security-Policy dasar untuk mencegah eksekusi skrip inline
+@app.after_request
+def set_security_headers(response):
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'"
+    return response
+
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
