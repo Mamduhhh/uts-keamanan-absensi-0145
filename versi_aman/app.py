@@ -194,6 +194,7 @@ def logout():
 @login_required
 def dashboard():
     q = request.args.get("q", "").strip()
+    like_q = f"%{q}%"
     conn = get_db()
 
     base_select = """
@@ -205,31 +206,29 @@ def dashboard():
         JOIN kelas kl ON k.kelas_id = kl.id
     """
 
-    try:
-        if session["role"] == "admin":
-            if q:
-                # [SYARAT 8] Akan diperbaiki di Commit 5
-                query = base_select + f" WHERE kl.nama_kelas LIKE '%{q}%' OR m.nama LIKE '%{q}%' OR k.status LIKE '%{q}%'"
-                rows = conn.execute(query).fetchall()
-            else:
-                rows = conn.execute(base_select + " ORDER BY k.id DESC").fetchall()
+    # [SYARAT 8 - AMAN] Seluruh kueri pencarian memakai prepared statement (?)
+    if session["role"] == "admin":
+        if q:
+            rows = conn.execute(
+                base_select + " WHERE kl.nama_kelas LIKE ? OR m.nama LIKE ? OR k.status LIKE ? ORDER BY k.id DESC",
+                (like_q, like_q, like_q),
+            ).fetchall()
         else:
-            uid = session["user_id"]
-            if q:
-                # [SYARAT 8] Akan diperbaiki di Commit 5
-                query = base_select + f" WHERE k.mahasiswa_id = {uid} AND kl.nama_kelas LIKE '%{q}%'"
-                rows = conn.execute(query).fetchall()
-            else:
-                rows = conn.execute(
-                    base_select + " WHERE k.mahasiswa_id = ? ORDER BY k.id DESC", (uid,)
-                ).fetchall()
-    except sqlite3.Error as e:
-        flash(f"Error kueri pencarian: {e}", "danger")
-        rows = []
+            rows = conn.execute(base_select + " ORDER BY k.id DESC").fetchall()
+    else:
+        uid = session["user_id"]
+        if q:
+            rows = conn.execute(
+                base_select + " WHERE k.mahasiswa_id = ? AND kl.nama_kelas LIKE ? ORDER BY k.id DESC",
+                (uid, like_q),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                base_select + " WHERE k.mahasiswa_id = ? ORDER BY k.id DESC", (uid,)
+            ).fetchall()
 
     conn.close()
 
-    # [SYARAT 3 - AMAN] Dekripsi hanya saat data ditampilkan ke pengguna berhak
     daftar_kehadiran = []
     for row in rows:
         item = dict(row)
